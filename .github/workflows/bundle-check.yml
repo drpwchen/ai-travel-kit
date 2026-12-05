@@ -1,0 +1,20 @@
+name: Bundle check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  bundle-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ALL-IN-ONE.md 跟分檔同步
+        run: python scripts/build_bundle.py --check
+      - name: build_bundle 測試
+        run: |
+          pip install pytest
+          python -m pytest tests -q

@@ -3,7 +3,11 @@
 用法：
     python scripts/build_bundle.py          # 重新產生
     python scripts/build_bundle.py --check  # 只檢查是否過期，過期回傳 1
+
+「ORDER 有沒有漏列」只看 git 追蹤的 .md 檔（本機沒進 git 的筆記不算）；
+不在 git 環境時退回掃資料夾，並略過 NEXT.md 與 my/。CI 每次 push／PR 都會跑 --check。
 """
+import subprocess
 import sys
 from pathlib import Path
 
@@ -54,10 +58,37 @@ def build() -> str:
     return "".join(parts)
 
 
+SKIP = {"README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "ALL-IN-ONE.md"}
+# 不在 git 時（例如下載 zip）才用得到：本機工作筆記，從不進 git
+LOCAL_ONLY = {"NEXT.md"}
+
+
+def content_files(root: Path = ROOT) -> set[str]:
+    """工具箱的 .md 檔清單：優先用 git 追蹤的檔，不在 git 環境時退回掃資料夾。"""
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--", "*.md"],
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        res = None
+    if res is not None and res.returncode == 0:
+        names = {n for n in res.stdout.decode("utf-8").split("\0") if n}
+        if names:  # 空的＝這個資料夾不是被追蹤的 repo（例如解壓在別的 repo 裡）
+            return {n for n in names if (root / n).exists()}
+    found = {p.relative_to(root).as_posix() for p in root.rglob("*.md")}
+    return {f for f in found if f not in LOCAL_ONLY and not f.startswith(("my/", ".git/"))}
+
+
+def find_missing(root: Path = ROOT, order: list[str] = ORDER) -> list[str]:
+    """回傳應該列進 ORDER 卻沒列的檔。"""
+    files = content_files(root)
+    return sorted(f for f in files - SKIP - set(order) if not f.startswith("my/"))
+
+
 def main() -> int:
-    tracked = {p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*.md")}
-    skip = {"README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "ALL-IN-ONE.md"}
-    missing = sorted(t for t in tracked - skip - set(ORDER) if not t.startswith("my/"))
+    missing = find_missing()
     if missing:
         print("ORDER 漏了這些檔：", ", ".join(missing))
         return 1
